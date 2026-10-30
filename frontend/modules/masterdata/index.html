@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>기준정보 · QMS</title>
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+  <div class="app" id="app"></div>
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/layout.js"></script>
+  <script>
+    QMS.requireAuth();
+    const { sidebar, topbar } = Layout.render('masterdata');
+    const canWrite = QMS.hasAuthority('masterdata:write');
+
+    document.getElementById('app').innerHTML = sidebar + `
+      <div class="main">
+        ${topbar}
+        <div class="content">
+          <div class="page-head">
+            <div><h1>기준정보 · 품번</h1><p>내부 영구 제품(Product)과 고객 품번/Rev를 관리합니다.</p></div>
+            ${canWrite ? '<button class="btn btn-primary" id="newProduct">제품 등록</button>' : ''}
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>제품 목록</h2>
+              <input id="search" placeholder="코드/이름 검색" style="max-width:220px;padding:7px 10px;border:1px solid var(--c-border-strong);border-radius:6px;font-size:14px">
+            </div>
+            <div class="table-scroll">
+              <table class="data">
+                <thead><tr><th>내부코드</th><th>이름</th><th>분류</th><th>상태</th><th>등록자</th><th></th></tr></thead>
+                <tbody id="rows"><tr><td colspan="6" class="muted">불러오는 중…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel mt-16" id="detailPanel" style="display:none">
+            <div class="panel-head"><h2 id="detailTitle">고객 품번</h2>
+              ${canWrite ? '<button class="btn btn-secondary btn-sm" id="newPart">고객 품번 추가</button>' : ''}
+            </div>
+            <div class="table-scroll">
+              <table class="data">
+                <thead><tr><th>고객</th><th>고객 품번</th><th>이름</th><th>활성</th></tr></thead>
+                <tbody id="partRows"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 제품 등록 모달 -->
+      <dialog id="productDlg" class="panel" style="border:none;padding:0;max-width:440px;width:92%">
+        <form method="dialog" style="padding:20px">
+          <h2 style="margin-bottom:16px">제품 등록</h2>
+          <div class="field"><label>내부코드 *</label><input id="p-code" required></div>
+          <div class="field"><label>이름 *</label><input id="p-name" required></div>
+          <div class="field"><label>분류</label><input id="p-category"></div>
+          <div class="field"><label>설명</label><textarea id="p-desc" rows="2"></textarea></div>
+          <div class="row" style="justify-content:flex-end;margin-top:8px">
+            <button class="btn btn-ghost" value="cancel">취소</button>
+            <button class="btn btn-primary" id="saveProduct" value="default" type="button">저장</button>
+          </div>
+        </form>
+      </dialog>`;
+
+    const rows = document.getElementById('rows');
+    const partRows = document.getElementById('partRows');
+    let customers = [];
+
+    async function loadProducts(keyword) {
+      rows.innerHTML = '<tr><td colspan="6" class="muted">불러오는 중…</td></tr>';
+      try {
+        const q = keyword ? ('&keyword=' + encodeURIComponent(keyword)) : '';
+        const page = await QMS.get('/masterdata/products?size=50' + q);
+        if (!page.content.length) { rows.innerHTML = '<tr><td colspan="6" class="muted">등록된 제품이 없습니다.</td></tr>'; return; }
+        rows.innerHTML = page.content.map(p => `
+          <tr>
+            <td><strong>${p.internalCode}</strong></td>
+            <td>${p.name}</td>
+            <td>${p.category || '-'}</td>
+            <td><span class="badge badge-${p.status==='ACTIVE'?'success':'neutral'}">${p.status}</span></td>
+            <td class="muted">${p.createdBy || '-'}</td>
+            <td><button class="btn btn-ghost btn-sm" onclick="openParts(${p.id}, '${p.internalCode}')">품번 보기</button></td>
+          </tr>`).join('');
+      } catch (e) { QMS.toast(e.message, true); }
+    }
+
+    window.openParts = async (productId, code) => {
+      document.getElementById('detailPanel').style.display = 'block';
+      document.getElementById('detailTitle').textContent = '고객 품번 — ' + code;
+      document.getElementById('detailPanel').dataset.productId = productId;
+      partRows.innerHTML = '<tr><td colspan="4" class="muted">불러오는 중…</td></tr>';
+      try {
+        const parts = await QMS.get('/masterdata/products/' + productId + '/parts');
+        partRows.innerHTML = parts.length ? parts.map(p => `
+          <tr><td>${p.customer?.code || '-'}</td><td><strong>${p.customerPartNo}</strong></td>
+          <td>${p.customerPartName || '-'}</td><td>${p.active ? '예' : '아니오'}</td></tr>`).join('')
+          : '<tr><td colspan="4" class="muted">매핑된 고객 품번이 없습니다.</td></tr>';
+      } catch (e) { QMS.toast(e.message, true); }
+    };
+
+    document.getElementById('search').addEventListener('input', (e) => loadProducts(e.target.value));
+
+    const dlg = document.getElementById('productDlg');
+    const newBtn = document.getElementById('newProduct');
+    if (newBtn) newBtn.onclick = () => dlg.showModal();
+
+    const saveBtn = document.getElementById('saveProduct');
+    if (saveBtn) saveBtn.onclick = async () => {
+      try {
+        await QMS.post('/masterdata/products', {
+          internalCode: document.getElementById('p-code').value.trim(),
+          name: document.getElementById('p-name').value.trim(),
+          category: document.getElementById('p-category').value.trim(),
+          description: document.getElementById('p-desc').value.trim(),
+        });
+        QMS.toast('제품이 등록되었습니다.');
+        dlg.close();
+        loadProducts();
+      } catch (e) { QMS.toast(e.message, true); }
+    };
+
+    loadProducts();
+  </script>
+</body>
+</html>

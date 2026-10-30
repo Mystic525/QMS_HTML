@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>대시보드 · QMS</title>
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+  <div class="app" id="app"></div>
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/layout.js"></script>
+  <script>
+    QMS.requireAuth();
+    const { sidebar, topbar } = Layout.render('dashboard');
+    document.getElementById('app').innerHTML = sidebar + `
+      <div class="main">
+        ${topbar}
+        <div class="content">
+          <div class="page-head">
+            <div>
+              <h1>대시보드</h1>
+              <p>Phase 2 핵심 모듈 현황 개요입니다.</p>
+            </div>
+          </div>
+
+          <div class="stat-row" id="stats">
+            <div class="stat"><div class="label">제품(Product)</div><div class="value" id="s-products">–</div></div>
+            <div class="stat"><div class="label">문서</div><div class="value" id="s-docs">–</div></div>
+            <div class="stat"><div class="label">진행 중 변경</div><div class="value" id="s-changes">–</div></div>
+            <div class="stat"><div class="label">연동 오류 큐</div><div class="value" id="s-errq">–</div></div>
+          </div>
+
+          <div class="panel mt-16">
+            <div class="panel-head"><h2>모듈 안내</h2></div>
+            <div class="panel-pad">
+              <p class="muted" style="margin-top:0">
+                Phase 2 범위: 기준정보·품번/Rev/PartRelation, 문서관리(버전·적용성·승인),
+                변경관리(EO/ECN/4M Workflow), Audit Trail, Integration(mock) 입니다.
+                나머지 모듈(CSR, APQP, FMEA, Control Plan, 검사/SPC 등)은 스텁 상태이며
+                <span class="badge badge-warning">미검증</span> 으로 표시됩니다.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>`;
+
+    (async () => {
+      try {
+        const products = await QMS.get('/masterdata/products?size=1');
+        document.getElementById('s-products').textContent = products.totalElements ?? '0';
+      } catch (e) { document.getElementById('s-products').textContent = '—'; }
+      try {
+        const docs = await QMS.get('/documents?size=1');
+        document.getElementById('s-docs').textContent = docs.totalElements ?? '0';
+      } catch (e) {}
+      try {
+        const ch = await QMS.get('/changes?size=1');
+        document.getElementById('s-changes').textContent = ch.totalElements ?? '0';
+      } catch (e) {}
+      try {
+        const eq = await QMS.get('/integration/error-queue');
+        document.getElementById('s-errq').textContent = (eq || []).length;
+      } catch (e) {}
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+.git
+.wrks
+**/.gradle
+**/build
+**/node_modules
+**/*.log
+deploy/.env

@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Audit Trail · QMS</title>
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+  <div class="app" id="app"></div>
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/layout.js"></script>
+  <script>
+    QMS.requireAuth();
+    const { sidebar, topbar } = Layout.render('audit');
+
+    document.getElementById('app').innerHTML = sidebar + `
+      <div class="main">
+        ${topbar}
+        <div class="content">
+          <div class="page-head"><div><h1>Audit Trail</h1><p>엔티티별 변경 이력(사용자·시각·변경 전후·사유)을 조회합니다.</p></div></div>
+          <div class="panel">
+            <div class="panel-head"><h2>조회 조건</h2></div>
+            <div class="panel-pad">
+              <div class="grid-2">
+                <div class="field"><label>엔티티 유형</label>
+                  <select id="etype"><option>Product</option><option>CustomerPart</option><option>PartRevision</option><option>PartRelation</option><option>Document</option><option>DocumentRevision</option><option>ChangeEvent</option><option>Effectivity</option><option>IntegrationJob</option></select>
+                </div>
+                <div class="field"><label>엔티티 ID</label><input id="eid" placeholder="예: 1"></div>
+              </div>
+              <button class="btn btn-primary" id="searchBtn">조회</button>
+            </div>
+          </div>
+          <div class="panel mt-16">
+            <div class="table-scroll"><table class="data">
+              <thead><tr><th>시각</th><th>액션</th><th>처리자</th><th>사유</th><th>변경 전→후</th></tr></thead>
+              <tbody id="rows"><tr><td colspan="5" class="muted">조건을 입력하고 조회하세요.</td></tr></tbody>
+            </table></div>
+          </div>
+        </div>
+      </div>`;
+
+    const actionBadge = (a) => {
+      const map = { CREATE:'success', UPDATE:'info', DELETE:'danger', APPROVE:'accent', REJECT:'danger', TRANSITION:'neutral', INTEGRATION:'warning' };
+      return `<span class="badge badge-${map[a]||'neutral'}">${a}</span>`;
+    };
+
+    document.getElementById('searchBtn').onclick = async () => {
+      const rows = document.getElementById('rows');
+      const etype = document.getElementById('etype').value;
+      const eid = document.getElementById('eid').value.trim();
+      if (!eid) { QMS.toast('엔티티 ID를 입력하세요.', true); return; }
+      rows.innerHTML = '<tr><td colspan="5" class="muted">불러오는 중…</td></tr>';
+      try {
+        const page = await QMS.get('/audit?entityType=' + encodeURIComponent(etype) + '&entityId=' + encodeURIComponent(eid) + '&size=50');
+        rows.innerHTML = page.content.length ? page.content.map(a => `
+          <tr><td class="muted">${(a.occurredAt||'').replace('T',' ').slice(0,19)}</td>
+          <td>${actionBadge(a.action)}</td><td>${a.actor}</td><td>${a.reason || '-'}</td>
+          <td class="muted" style="max-width:320px"><div style="font-size:12px;white-space:pre-wrap">${(a.beforeValue||'∅')} → ${(a.afterValue||'∅')}</div></td></tr>`).join('')
+          : '<tr><td colspan="5" class="muted">이력이 없습니다.</td></tr>';
+      } catch (e) { QMS.toast(e.message, true); }
+    };
+  </script>
+</body>
+</html>

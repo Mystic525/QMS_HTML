@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>변경관리 · QMS</title>
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+  <div class="app" id="app"></div>
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/layout.js"></script>
+  <script>
+    QMS.requireAuth();
+    const { sidebar, topbar } = Layout.render('change');
+    const canWrite = QMS.hasAuthority('change:write');
+    const canApprove = QMS.hasAuthority('change:approve');
+
+    document.getElementById('app').innerHTML = sidebar + `
+      <div class="main">
+        ${topbar}
+        <div class="content">
+          <div class="page-head">
+            <div><h1>변경관리 (EO/ECN/4M)</h1><p>요청→분류→영향평가→PPAP판정→승인→적용→배포→검증→종료 워크플로.</p></div>
+            ${canWrite ? '<button class="btn btn-primary" id="newChange">변경 요청</button>' : ''}
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>변경 목록</h2></div>
+            <div class="table-scroll">
+              <table class="data">
+                <thead><tr><th>변경번호</th><th>유형</th><th>제목</th><th>패턴</th><th>상태</th><th></th></tr></thead>
+                <tbody id="rows"><tr><td colspan="6" class="muted">불러오는 중…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="panel mt-16" id="flowPanel" style="display:none">
+            <div class="panel-head"><h2 id="flowTitle">워크플로</h2></div>
+            <div class="panel-pad">
+              <div id="flowSteps" class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:14px"></div>
+              <div id="flowActions" class="row" style="flex-wrap:wrap"></div>
+              <h3 style="margin-top:18px">전이 이력</h3>
+              <div class="table-scroll"><table class="data"><thead><tr><th>From</th><th>To</th><th>처리자</th><th>시각</th></tr></thead><tbody id="histRows"></tbody></table></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <dialog id="chDlg" class="panel" style="border:none;padding:0;max-width:440px;width:92%">
+        <div style="padding:20px">
+          <h2 style="margin-bottom:16px">변경 요청</h2>
+          <div class="field"><label>변경번호 *</label><input id="c-no"></div>
+          <div class="field"><label>유형 *</label><select id="c-type"><option>EO</option><option>ECN</option><option>4M</option><option>EWO</option><option>PCR</option></select></div>
+          <div class="field"><label>제목 *</label><input id="c-title"></div>
+          <div class="field"><label>설명</label><textarea id="c-desc" rows="2"></textarea></div>
+          <div class="row" style="justify-content:flex-end"><button class="btn btn-ghost" onclick="chDlg.close()">취소</button><button class="btn btn-primary" id="saveCh">저장</button></div>
+        </div>
+      </dialog>`;
+
+    const FLOW = ['REQUESTED','CLASSIFIED','IMPACT_ASSESSED','PPAP_DECIDED','APPROVED','EFFECTIVE','DISTRIBUTED','VERIFYING','CLOSED'];
+    const NEXT = {
+      REQUESTED:['CLASSIFIED','REJECTED'], CLASSIFIED:['IMPACT_ASSESSED','REJECTED'],
+      IMPACT_ASSESSED:['PPAP_DECIDED','REJECTED'], PPAP_DECIDED:['APPROVED','REJECTED'],
+      APPROVED:['EFFECTIVE'], EFFECTIVE:['DISTRIBUTED'], DISTRIBUTED:['VERIFYING'], VERIFYING:['CLOSED']
+    };
+    const rows = document.getElementById('rows');
+    let currentId = null;
+
+    const sbadge = (s) => {
+      const map = { REQUESTED:'neutral', CLASSIFIED:'info', IMPACT_ASSESSED:'info', PPAP_DECIDED:'info',
+        APPROVED:'accent', EFFECTIVE:'accent', DISTRIBUTED:'accent', VERIFYING:'warning', CLOSED:'success', REJECTED:'danger' };
+      return `<span class="badge badge-${map[s]||'neutral'}">${s}</span>`;
+    };
+
+    async function load() {
+      try {
+        const page = await QMS.get('/changes?size=50');
+        rows.innerHTML = page.content.length ? page.content.map(c => `
+          <tr><td><strong>${c.changeNo}</strong></td><td>${c.changeType}</td><td>${c.title}</td>
+          <td>${c.changePattern || '-'}</td><td>${sbadge(c.status)}</td>
+          <td><button class="btn btn-ghost btn-sm" onclick="openFlow(${c.id})">워크플로</button></td></tr>`).join('')
+          : '<tr><td colspan="6" class="muted">등록된 변경이 없습니다.</td></tr>';
+      } catch (e) { QMS.toast(e.message, true); }
+    }
+
+    window.openFlow = async (id) => {
+      currentId = id;
+      document.getElementById('flowPanel').style.display = 'block';
+      try {
+        const c = await QMS.get('/changes/' + id);
+        document.getElementById('flowTitle').textContent = '워크플로 — ' + c.changeNo;
+        const curIdx = FLOW.indexOf(c.status);
+        document.getElementById('flowSteps').innerHTML = FLOW.map((s, i) => {
+          const done = i < curIdx, cur = i === curIdx;
+          const cls = cur ? 'badge-accent' : (done ? 'badge-success' : 'badge-neutral');
+          return `<span class="badge ${cls}">${s}</span>${i<FLOW.length-1?'<span class="muted">›</span>':''}`;
+        }).join('');
+
+        const next = NEXT[c.status] || [];
+        document.getElementById('flowActions').innerHTML = next.map(s => {
+          const isApproveStep = (s === 'APPROVED' || s === 'REJECTED');
+          if (isApproveStep && !canApprove) return '';
+          if (!isApproveStep && !canWrite) return '';
+          const kind = s === 'REJECTED' ? 'btn-secondary' : 'btn-primary';
+          return `<button class="btn ${kind} btn-sm" style="margin-right:6px" onclick="transit('${s}')">${s}</button>`;
+        }).join('') || '<span class="muted">가능한 전이가 없습니다.</span>';
+
+        const hist = await QMS.get('/changes/' + id + '/history');
+        document.getElementById('histRows').innerHTML = hist.map(h => `
+          <tr><td>${h.fromStatus || '-'}</td><td>${h.toStatus}</td><td>${h.actor || '-'}</td>
+          <td class="muted">${(h.occurredAt||'').replace('T',' ').slice(0,16)}</td></tr>`).join('');
+      } catch (e) { QMS.toast(e.message, true); }
+    };
+
+    window.transit = async (to) => {
+      try {
+        await QMS.post('/changes/' + currentId + '/transit', { toStatus: to, comment: to + ' 전이' });
+        QMS.toast(to + ' 로 전이되었습니다.'); openFlow(currentId); load();
+      } catch (e) { QMS.toast(e.message, true); }
+    };
+
+    const chDlg = document.getElementById('chDlg');
+    const nc = document.getElementById('newChange');
+    if (nc) nc.onclick = () => chDlg.showModal();
+    const sc = document.getElementById('saveCh');
+    if (sc) sc.onclick = async () => {
+      try {
+        await QMS.post('/changes', {
+          changeNo: document.getElementById('c-no').value.trim(),
+          changeType: document.getElementById('c-type').value,
+          title: document.getElementById('c-title').value.trim(),
+          description: document.getElementById('c-desc').value.trim(),
+        });
+        QMS.toast('변경 요청이 등록되었습니다.'); chDlg.close(); load();
+      } catch (e) { QMS.toast(e.message, true); }
+    };
+
+    load();
+  </script>
+</body>
+</html>

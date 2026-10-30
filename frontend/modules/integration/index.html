@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Integration Center · QMS</title>
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+  <div class="app" id="app"></div>
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/layout.js"></script>
+  <script>
+    QMS.requireAuth();
+    const { sidebar, topbar } = Layout.render('integration');
+    const canRun = QMS.hasAuthority('integration:run');
+
+    document.getElementById('app').innerHTML = sidebar + `
+      <div class="main">
+        ${topbar}
+        <div class="content">
+          <div class="page-head">
+            <div><h1>Integration Center</h1><p>SAP / MES / ERP 어댑터 (현재 mock). 외부 쓰기는 안전장치로 비활성 상태입니다.</p></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head"><h2>등록된 시스템</h2></div>
+            <div class="panel-pad"><div class="row" id="systems"><span class="muted">불러오는 중…</span></div></div>
+          </div>
+
+          <div class="panel mt-16">
+            <div class="panel-head"><h2>데이터 조회 (Pull)</h2></div>
+            <div class="panel-pad">
+              <div class="grid-2">
+                <div class="field"><label>시스템</label><select id="sys"><option>SAP</option><option>MES</option><option>ERP</option></select></div>
+                <div class="field"><label>엔티티</label><input id="entity" placeholder="예: Material, WorkOrder, Supplier"></div>
+              </div>
+              ${canRun ? '<button class="btn btn-primary" id="pullBtn">Pull 실행</button>' : '<p class="muted">integration:run 권한이 없습니다.</p>'}
+              <pre id="pullResult" style="background:var(--c-well);padding:12px;border-radius:8px;margin-top:14px;font-size:12.5px;overflow:auto;display:none"></pre>
+            </div>
+          </div>
+
+          <div class="panel mt-16">
+            <div class="panel-head"><h2>오류 큐 (수동 재처리)</h2><button class="btn btn-secondary btn-sm" id="refreshEq">새로고침</button></div>
+            <div class="table-scroll"><table class="data">
+              <thead><tr><th>Job</th><th>코드</th><th>메시지</th><th>해결</th></tr></thead>
+              <tbody id="eqRows"><tr><td colspan="4" class="muted">불러오는 중…</td></tr></tbody>
+            </table></div>
+          </div>
+        </div>
+      </div>`;
+
+    (async () => {
+      try {
+        const systems = await QMS.get('/integration/systems');
+        document.getElementById('systems').innerHTML = systems.map(s => `<span class="badge badge-accent">${s}</span>`).join(' ');
+      } catch (e) { document.getElementById('systems').innerHTML = '<span class="muted">조회 실패</span>'; }
+    })();
+
+    const pb = document.getElementById('pullBtn');
+    if (pb) pb.onclick = async () => {
+      const result = document.getElementById('pullResult');
+      try {
+        const job = await QMS.post('/integration/pull', {
+          system: document.getElementById('sys').value,
+          entity: document.getElementById('entity').value.trim() || 'Material',
+          idempotencyKey: 'ui-' + Date.now(),
+          params: {},
+        });
+        result.style.display = 'block';
+        result.textContent = 'status=' + job.status + '\n' + (job.payload || '');
+        QMS.toast('Pull 완료 (status=' + job.status + ')');
+      } catch (e) { QMS.toast(e.message, true); }
+    };
+
+    async function loadEq() {
+      const eqRows = document.getElementById('eqRows');
+      try {
+        const eq = await QMS.get('/integration/error-queue');
+        eqRows.innerHTML = eq.length ? eq.map(e => `
+          <tr><td>${e.jobId}</td><td>${e.errorCode || '-'}</td><td class="muted">${e.errorMsg || '-'}</td>
+          <td>${e.resolved ? '예' : '아니오'}</td></tr>`).join('')
+          : '<tr><td colspan="4" class="muted">오류 큐가 비어 있습니다.</td></tr>';
+      } catch (e) { eqRows.innerHTML = '<tr><td colspan="4" class="muted">조회 실패</td></tr>'; }
+    }
+    document.getElementById('refreshEq').onclick = loadEq;
+    loadEq();
+  </script>
+</body>
+</html>

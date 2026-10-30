@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>통합 QMS</title>
+  <script>
+    const t = localStorage.getItem('qms_token');
+    window.location.href = t ? '/modules/dashboard/index.html' : '/modules/login/index.html';
+  </script>
+</head>
+<body></body>
+</html>
