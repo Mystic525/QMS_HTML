@@ -59,6 +59,20 @@ docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d
 
 ---
 
+## 로컬 테스트 (`Local` 브랜치, 서버 불필요)
+
+백엔드·DB·Docker 없이 UI 전체 흐름을 확인할 수 있습니다. Python 3 만 있으면 됩니다.
+
+```bash
+./run-local.sh        # 기본 http://localhost:8000/ (포트 변경: ./run-local.sh 9000)
+```
+
+- 로그인 화면에서 **아무 아이디/비밀번호**나 입력하면 로그인됩니다.
+- 모든 `/api` 호출은 `frontend/assets/js/demo.js` 의 인메모리 mock 이 처리하며, 새로고침하면 데이터가 초기화됩니다.
+- 실제 백엔드를 붙여 확인하려면 주소 뒤에 `?demo=0`, 다시 mock 으로 돌리려면 `?demo=1` 을 붙입니다.
+
+---
+
 ## 수동 설치 (install.sh 미사용)
 
 ```bash
