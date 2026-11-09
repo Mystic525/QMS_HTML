@@ -1,11 +1,11 @@
 // 데모 모드: 백엔드 없이 UI 전체 흐름을 확인하기 위한 인메모리 mock 레이어.
-// ?demo=1 또는 localStorage('qms_demo')==='1' 일 때만 활성화되며,
-// 비활성 시 이 파일은 window.fetch 를 건드리지 않으므로 실제 배포 동작에 영향이 없다.
+// [windows-file-server 브랜치] 실제 /api 백엔드를 쓰므로 기본 비활성화된다.
+// ?demo=1 로 켜면(localStorage 에 기록) mock 으로 동작하고, ?demo=0 으로 다시 끈다.
 (function () {
   const params = new URLSearchParams(location.search);
-  if (params.get('demo') === '1') localStorage.setItem('qms_demo', '1');
-  if (params.get('demo') === '0') localStorage.removeItem('qms_demo');
-  if (localStorage.getItem('qms_demo') !== '1') return;
+  if (params.get('demo') === '1') localStorage.setItem('qms_demo_on', '1');
+  if (params.get('demo') === '0') localStorage.removeItem('qms_demo_on');
+  if (localStorage.getItem('qms_demo_on') !== '1') return;
 
   const now = () => new Date().toISOString();
   const ok = (data) => ({ ok: true, status: 200, json: async () => ({ success: true, data }) });

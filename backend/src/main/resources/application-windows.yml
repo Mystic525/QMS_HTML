@@ -1,0 +1,25 @@
+# Windows 단일 서버 프로파일 (SPRING_PROFILES_ACTIVE=windows)
+# - DB 서버 없이 H2 임베디드 "파일 DB" 사용 (MySQL 호환 모드, Flyway 마이그레이션 공용)
+# - 모든 데이터는 QMS_DATA_DIR 아래 파일로 저장된다 (기본 ./data)
+#     <QMS_DATA_DIR>/db/qms.mv.db   데이터베이스 파일
+# - 프론트엔드는 백엔드가 직접 서빙한다 (QMS_FRONTEND_DIR, 기본 ../frontend)
+spring:
+  datasource:
+    url: jdbc:h2:file:${QMS_DATA_DIR:./data}/db/qms;MODE=MySQL;DB_CLOSE_ON_EXIT=FALSE
+    username: ${DB_USER:qms}
+    password: ${DB_PASSWORD:qms-file-db}
+    driver-class-name: org.h2.Driver
+  jpa:
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.H2Dialect
+  web:
+    resources:
+      static-locations: file:${QMS_FRONTEND_DIR:../frontend}/
+
+server:
+  port: ${SERVER_PORT:8080}
+
+logging:
+  file:
+    name: ${QMS_DATA_DIR:./data}/logs/qms.log

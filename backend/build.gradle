@@ -51,8 +51,8 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-    // In-memory DB for tests (H2, MySQL compat mode)
-    testRuntimeOnly 'com.h2database:h2'
+    // H2: 테스트(인메모리) + Windows 파일 DB 프로파일(`windows`)에서 사용 (MySQL 호환 모드)
+    runtimeOnly 'com.h2database:h2'
 }
 
 tasks.named('test') {

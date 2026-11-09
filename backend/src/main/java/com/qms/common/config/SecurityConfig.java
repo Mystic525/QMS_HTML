@@ -4,6 +4,7 @@ import com.qms.common.security.JwtAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -42,6 +43,10 @@ public class SecurityConfig {
                                 "/v3/api-docs/**",
                                 "/swagger-ui/**",
                                 "/swagger-ui.html"
+                        ).permitAll()
+                        // 정적 프론트엔드(Windows 단일 서버 모드에서 백엔드가 직접 서빙). /api/** 는 계속 인증 필요.
+                        .requestMatchers(HttpMethod.GET,
+                                "/", "/index.html", "/favicon.ico", "/assets/**", "/modules/**"
                         ).permitAll()
                         .anyRequest().authenticated()
                 )
