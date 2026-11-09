@@ -59,7 +59,16 @@ docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d
 
 ---
 
+## Windows 단일 서버 (파일 DB, `windows-file-server` 브랜치)
+
+Docker/DB 서버 없이 Windows 에서 Java 프로세스 하나로 실행하며 데이터는 `data\` 폴더의 파일로 저장됩니다.
+`windows\install.ps1` → `windows\start.bat`. 자세한 내용은 [`docs/windows.md`](docs/windows.md).
+
+---
+
 ## 로컬 테스트 (`Local` 브랜치, 서버 불필요)
+
+> 이 브랜치(`windows-file-server`)에서는 mock 이 기본 꺼져 있어 `?demo=1` 을 붙여야 동작합니다.
 
 백엔드·DB·Docker 없이 UI 전체 흐름을 확인할 수 있습니다. Python 3 만 있으면 됩니다.
 
