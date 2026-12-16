@@ -84,4 +84,4 @@
 ## 스텁 모듈 — `/api/{module}/status`
 
 아래 14개 모듈은 현재 스텁이며 `GET /status` 가 `verified:false` 를 반환합니다.
-`csr, apqp, process-flow, fmea, control-plan, work-standard, inspection, ncr, capa-8d, claim, audit-module, kpi, notification, supplier`
+`csr, apqp, work-standard, inspection, ncr, capa-8d, claim, audit-module, kpi, notification, supplier`

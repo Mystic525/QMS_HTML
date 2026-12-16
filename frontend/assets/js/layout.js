@@ -8,6 +8,11 @@ const Layout = (() => {
       { href: '/modules/document/index.html', label: '문서관리(DMS)', key: 'document' },
       { href: '/modules/change/index.html', label: '변경관리', key: 'change' },
     ]},
+    { group: 'Phase 3 품질 루프', items: [
+      { href: '/modules/processflow/index.html', label: '공정흐름도', key: 'processflow' },
+      { href: '/modules/fmea/index.html', label: 'PFMEA', key: 'fmea' },
+      { href: '/modules/controlplan/index.html', label: '관리계획서', key: 'controlplan' },
+    ]},
     { group: '연동·감사', items: [
       { href: '/modules/integration/index.html', label: 'Integration Center', key: 'integration' },
       { href: '/modules/audit/index.html', label: 'Audit Trail', key: 'audit' },

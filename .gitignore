@@ -1,0 +1,14 @@
+# Build output / tool caches — never commit generated files
+backend/build/
+backend/.gradle/
+backend/bin/
+**/*.class
+*.log
+
+# Node
+node_modules/
+
+# Python
+__pycache__/
+*.pyc
+.venv/

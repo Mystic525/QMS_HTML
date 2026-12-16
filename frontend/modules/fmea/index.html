@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PFMEA · QMS</title>
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+  <div class="app" id="app"></div>
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/layout.js"></script>
+  <script>
+    QMS.requireAuth();
+    const { sidebar, topbar } = Layout.render('fmea');
+    const canWrite = QMS.hasAuthority('fmea:write');
+    const canApprove = QMS.hasAuthority('fmea:approve');
+
+    document.getElementById('app').innerHTML = sidebar + `
+      <div class="main">
+        ${topbar}
+        <div class="content">
+          <div class="page-head">
+            <div><h1>PFMEA (공정 고장모드영향분석)</h1><p>공정흐름도 버전(Process Version ID) 단위로 PFMEA와 항목(RPN)을 관리합니다. 버전 ID는 공정흐름도 화면에서 확인할 수 있습니다.</p></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head"><h2>조회</h2></div>
+            <div style="padding:14px 18px;display:flex;gap:8px;align-items:center">
+              <label style="font-size:14px;color:var(--c-text-muted)">공정흐름도 버전 ID</label>
+              <input id="pvId" type="number" min="1" style="max-width:140px;padding:7px 10px;border:1px solid var(--c-border-strong);border-radius:6px;font-size:14px">
+              <button class="btn btn-secondary btn-sm" id="loadBtn">PFMEA 조회</button>
+              ${canWrite ? '<button class="btn btn-primary btn-sm" id="newFmea" style="margin-left:auto">PFMEA 생성</button>' : ''}
+            </div>
+          </div>
+
+          <div class="panel mt-16">
+            <div class="panel-head"><h2>PFMEA 버전</h2></div>
+            <div class="table-scroll">
+              <table class="data">
+                <thead><tr><th>버전</th><th>Rev</th><th>상태</th><th>전이</th><th></th></tr></thead>
+                <tbody id="rows"><tr><td colspan="5" class="muted">공정흐름도 버전 ID를 입력하고 조회하세요.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel mt-16" id="itemPanel" style="display:none">
+            <div class="panel-head"><h2 id="itemTitle">PFMEA 항목</h2>
+              <div>
+                <button class="btn btn-ghost btn-sm" id="topRisksBtn">상위 리스크만</button>
+                ${canWrite ? '<button class="btn btn-secondary btn-sm" id="newItem">항목 추가</button>' : ''}
+              </div>
+            </div>
+            <div class="table-scroll">
+              <table class="data">
+                <thead><tr><th>스텝ID</th><th>실패모드</th><th>영향</th><th>S</th><th>원인</th><th>O</th><th>현 관리</th><th>D</th><th>RPN</th><th>조치상태</th><th></th></tr></thead>
+                <tbody id="itemRows"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <dialog id="fmeaDlg" class="panel" style="border:none;padding:0;max-width:440px;width:92%">
+        <div style="padding:20px">
+          <h2 style="margin-bottom:16px">PFMEA 생성</h2>
+          <div class="field"><label>버전 *</label><input id="f-version" placeholder="예: A"></div>
+          <div class="field"><label>변경 사유</label><input id="f-reason"></div>
+          <div class="row" style="justify-content:flex-end"><button class="btn btn-ghost" onclick="fmeaDlg.close()">취소</button><button class="btn btn-primary" id="saveFmea">저장</button></div>
+        </div>
+      </dialog>
+
+      <dialog id="itemDlg" class="panel" style="border:none;padding:0;max-width:520px;width:92%">
+        <div style="padding:20px">
+          <h2 style="margin-bottom:16px">PFMEA 항목 추가</h2>
+          <div class="field"><label>공정 스텝 ID *</label><input id="i-step" type="number" min="1"></div>
+          <div class="field"><label>실패모드 *</label><input id="i-mode"></div>
+          <div class="field"><label>실패영향</label><input id="i-effect"></div>
+          <div class="field"><label>실패원인</label><input id="i-cause"></div>
+          <div class="field"><label>현 관리방법</label><input id="i-control"></div>
+          <div class="row" style="gap:10px">
+            <div class="field" style="flex:1"><label>심각도(S) 1~10 *</label><input id="i-sev" type="number" min="1" max="10"></div>
+            <div class="field" style="flex:1"><label>발생도(O) 1~10 *</label><input id="i-occ" type="number" min="1" max="10"></div>
+            <div class="field" style="flex:1"><label>검출도(D) 1~10 *</label><input id="i-det" type="number" min="1" max="10"></div>
+          </div>
+          <div class="field"><label>개선조치(권고)</label><input id="i-action"></div>
+          <div class="row" style="gap:10px">
+            <div class="field" style="flex:1"><label>조치 담당자</label><input id="i-owner"></div>
+            <div class="field" style="flex:1"><label>조치 기한</label><input id="i-due" type="date"></div>
+          </div>
+          <div class="row" style="justify-content:flex-end"><button class="btn btn-ghost" onclick="itemDlg.close()">취소</button><button class="btn btn-primary" id="saveItem">저장</button></div>
+        </div>
+      </dialog>`;
+
+    const rows = document.getElementById('rows');
+    const itemRows = document.getElementById('itemRows');
+    let currentProcessVersionId = null;
+    let currentFmeaId = null;
+    let showTopRisksOnly = false;
+
+    const statusBadge = (s) => {
+      const map = { DRAFT:'neutral', UNDER_REVIEW:'warning', APPROVED:'info', RELEASED:'success', OBSOLETE:'neutral' };
+      return `<span class="badge badge-${map[s]||'neutral'}">${s}</span>`;
+    };
+
+    function transitButtons(v) {
+      const next = { DRAFT:['UNDER_REVIEW'], UNDER_REVIEW:['APPROVED','DRAFT'], APPROVED:['RELEASED'], RELEASED:['OBSOLETE'] }[v.status] || [];
+      return next.map(s => {
+        const needApprove = (s === 'APPROVED');
+        if (needApprove && !canApprove) return '';
+        if (!needApprove && !canWrite) return '';
+        const label = s === 'DRAFT' ? '반려' : s;
+        return `<button class="btn btn-secondary btn-sm" style="margin-right:6px" onclick="transit(${v.id}, '${s}')">${label}</button>`;
+      }).join('') || '<span class="muted">—</span>';
+    }
+
+    function rpnBadge(rpn) {
+      const cls = rpn >= 200 ? 'badge-danger' : rpn >= 100 ? 'badge-warning' : 'badge-neutral';
+      return `<span class="badge ${cls}">${rpn}</span>`;
+    }
+
+    async function loadFmeas() {
+      if (!currentProcessVersionId) return;
+      rows.innerHTML = '<tr><td colspan="5" class="muted">불러오는 중…</td></tr>';
+      try {
+        const list = await QMS.get('/fmea?processVersionId=' + currentProcessVersionId);
+        rows.innerHTML = list.length ? list.map(v => `
+          <tr><td><strong>${v.version}</strong></td><td>${v.revIndex}</td><td>${statusBadge(v.status)}</td>
+          <td>${transitButtons(v)}</td>
+          <td><button class="btn btn-ghost btn-sm" onclick="openItems(${v.id}, '${v.version}')">항목</button></td></tr>`).join('')
+          : '<tr><td colspan="5" class="muted">등록된 PFMEA가 없습니다.</td></tr>';
+      } catch (e) { QMS.toast(e.message, true); }
+    }
+
+    function renderItems(items) {
+      itemRows.innerHTML = items.length ? items.map(i => `
+        <tr><td class="muted">${i.processStepId}</td><td><strong>${i.failureMode}</strong></td><td class="muted">${i.failureEffect || '-'}</td>
+        <td>${i.severity}</td><td class="muted">${i.failureCause || '-'}</td><td>${i.occurrence}</td>
+        <td class="muted">${i.currentControl || '-'}</td><td>${i.detection}</td><td>${rpnBadge(i.rpn)}</td>
+        <td><span class="badge badge-neutral">${i.actionStatus}</span></td>
+        <td>${canWrite ? `<button class="btn btn-ghost btn-sm" onclick="updateAction(${i.id})">조치갱신</button>` : ''}</td></tr>`).join('')
+        : '<tr><td colspan="11" class="muted">등록된 항목이 없습니다.</td></tr>';
+    }
+
+    window.openItems = async (fmeaId, version) => {
+      currentFmeaId = fmeaId;
+      showTopRisksOnly = false;
+      document.getElementById('itemPanel').style.display = 'block';
+      document.getElementById('itemTitle').textContent = 'PFMEA 항목 — 버전 ' + version;
+      try {
+        renderItems(await QMS.get('/fmea/' + fmeaId + '/items'));
+      } catch (e) { QMS.toast(e.message, true); }
+    };
+
+    document.getElementById('topRisksBtn').onclick = async () => {
+      if (!currentFmeaId) return;
+      try {
+        showTopRisksOnly = !showTopRisksOnly;
+        renderItems(await QMS.get('/fmea/' + currentFmeaId + (showTopRisksOnly ? '/top-risks' : '/items')));
+      } catch (e) { QMS.toast(e.message, true); }
+    };
+
+    window.transit = async (fmeaId, to) => {
+      try {
+        await QMS.post('/fmea/' + fmeaId + '/transit', { toStatus: to, comment: to + ' 전이' });
+        QMS.toast('상태가 ' + to + ' 로 변경되었습니다.');
+        loadFmeas();
+      } catch (e) { QMS.toast(e.message, true); }
+    };
+
+    window.updateAction = async (itemId) => {
+      const status = prompt('조치 상태 (OPEN / IN_PROGRESS / DONE):', 'IN_PROGRESS');
+      if (!status) return;
+      try {
+        await QMS.put('/fmea/items/' + itemId + '/action', { actionStatus: status, comment: '조치상태 갱신' });
+        QMS.toast('조치 상태가 갱신되었습니다.');
+        openItems(currentFmeaId, document.getElementById('itemTitle').textContent.replace('PFMEA 항목 — 버전 ',''));
+      } catch (e) { QMS.toast(e.message, true); }
+    };
+
+    document.getElementById('loadBtn').onclick = () => {
+      const id = Number(document.getElementById('pvId').value);
+      if (!id) { QMS.toast('공정흐름도 버전 ID를 입력하세요.', true); return; }
+      currentProcessVersionId = id;
+      document.getElementById('itemPanel').style.display = 'none';
+      loadFmeas();
+    };
+
+    const fmeaDlg = document.getElementById('fmeaDlg');
+    const nf = document.getElementById('newFmea');
+    if (nf) nf.onclick = () => {
+      if (!currentProcessVersionId) { QMS.toast('먼저 공정흐름도 버전 ID를 조회하세요.', true); return; }
+      fmeaDlg.showModal();
+    };
+    const sf = document.getElementById('saveFmea');
+    if (sf) sf.onclick = async () => {
+      try {
+        await QMS.post('/fmea', {
+          processVersionId: currentProcessVersionId,
+          version: document.getElementById('f-version').value.trim(),
+          changeReason: document.getElementById('f-reason').value.trim(),
+        });
+        QMS.toast('PFMEA가 생성되었습니다.'); fmeaDlg.close(); loadFmeas();
+      } catch (e) { QMS.toast(e.message, true); }
+    };
+
+    const itemDlg = document.getElementById('itemDlg');
+    const ni = document.getElementById('newItem');
+    if (ni) ni.onclick = () => {
+      if (!currentFmeaId) { QMS.toast('먼저 PFMEA를 선택하세요.', true); return; }
+      itemDlg.showModal();
+    };
+    const si = document.getElementById('saveItem');
+    if (si) si.onclick = async () => {
+      try {
+        await QMS.post('/fmea/items', {
+          fmeaId: currentFmeaId,
+          processStepId: Number(document.getElementById('i-step').value),
+          failureMode: document.getElementById('i-mode').value.trim(),
+          failureEffect: document.getElementById('i-effect').value.trim(),
+          severity: Number(document.getElementById('i-sev').value),
+          failureCause: document.getElementById('i-cause').value.trim(),
+          occurrence: Number(document.getElementById('i-occ').value),
+          currentControl: document.getElementById('i-control').value.trim(),
+          detection: Number(document.getElementById('i-det').value),
+          actionRecommended: document.getElementById('i-action').value.trim(),
+          actionOwner: document.getElementById('i-owner').value.trim(),
+          actionDueDate: document.getElementById('i-due').value || null,
+        });
+        QMS.toast('PFMEA 항목이 추가되었습니다 (RPN은 서버에서 자동 계산됩니다).'); itemDlg.close();
+        openItems(currentFmeaId, document.getElementById('itemTitle').textContent.replace('PFMEA 항목 — 버전 ',''));
+      } catch (e) { QMS.toast(e.message, true); }
+    };
+  </script>
+</body>
+</html>

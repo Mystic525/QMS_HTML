@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>관리계획서 · QMS</title>
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+  <div class="app" id="app"></div>
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/layout.js"></script>
+  <script>
+    QMS.requireAuth();
+    const { sidebar, topbar } = Layout.render('controlplan');
+    const canWrite = QMS.hasAuthority('controlplan:write');
+    const canApprove = QMS.hasAuthority('controlplan:approve');
+
+    document.getElementById('app').innerHTML = sidebar + `
+      <div class="main">
+        ${topbar}
+        <div class="content">
+          <div class="page-head">
+            <div><h1>관리계획서 (Control Plan)</h1><p>공정흐름도 버전(Process Version ID) 단위로 관리계획서와 관리항목을 관리합니다. 버전 ID는 공정흐름도 화면에서 확인할 수 있습니다.</p></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head"><h2>조회</h2></div>
+            <div style="padding:14px 18px;display:flex;gap:8px;align-items:center">
+              <label style="font-size:14px;color:var(--c-text-muted)">공정흐름도 버전 ID</label>
+              <input id="pvId" type="number" min="1" style="max-width:140px;padding:7px 10px;border:1px solid var(--c-border-strong);border-radius:6px;font-size:14px">
+              <button class="btn btn-secondary btn-sm" id="loadBtn">관리계획서 조회</button>
+              ${canWrite ? '<button class="btn btn-primary btn-sm" id="newCp" style="margin-left:auto">관리계획서 생성</button>' : ''}
+            </div>
+          </div>
+
+          <div class="panel mt-16">
+            <div class="panel-head"><h2>관리계획서 버전</h2></div>
+            <div class="table-scroll">
+              <table class="data">
+                <thead><tr><th>버전</th><th>Rev</th><th>상태</th><th>전이</th><th></th></tr></thead>
+                <tbody id="rows"><tr><td colspan="5" class="muted">공정흐름도 버전 ID를 입력하고 조회하세요.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel mt-16" id="itemPanel" style="display:none">
+            <div class="panel-head"><h2 id="itemTitle">관리항목</h2>
+              ${canWrite ? '<button class="btn btn-secondary btn-sm" id="newItem">항목 추가</button>' : ''}
+            </div>
+            <div class="table-scroll">
+              <table class="data">
+                <thead><tr><th>스텝ID</th><th>관리특성</th><th>규격</th><th>관리방법</th><th>시료크기</th><th>주기</th><th>이상 시 대응계획</th></tr></thead>
+                <tbody id="itemRows"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <dialog id="cpDlg" class="panel" style="border:none;padding:0;max-width:440px;width:92%">
+        <div style="padding:20px">
+          <h2 style="margin-bottom:16px">관리계획서 생성</h2>
+          <div class="field"><label>버전 *</label><input id="c-version" placeholder="예: A"></div>
+          <div class="field"><label>변경 사유</label><input id="c-reason"></div>
+          <div class="row" style="justify-content:flex-end"><button class="btn btn-ghost" onclick="cpDlg.close()">취소</button><button class="btn btn-primary" id="saveCp">저장</button></div>
+        </div>
+      </dialog>
+
+      <dialog id="itemDlg" class="panel" style="border:none;padding:0;max-width:480px;width:92%">
+        <div style="padding:20px">
+          <h2 style="margin-bottom:16px">관리항목 추가</h2>
+          <div class="field"><label>공정 스텝 ID *</label><input id="i-step" type="number" min="1"></div>
+          <div class="field"><label>관리특성 *</label><input id="i-char"></div>
+          <div class="field"><label>규격</label><input id="i-spec"></div>
+          <div class="field"><label>관리방법</label><input id="i-method"></div>
+          <div class="row" style="gap:10px">
+            <div class="field" style="flex:1"><label>시료크기</label><input id="i-sample"></div>
+            <div class="field" style="flex:1"><label>주기</label><input id="i-freq"></div>
+          </div>
+          <div class="field"><label>이상 시 대응계획</label><input id="i-reaction"></div>
+          <div class="row" style="justify-content:flex-end"><button class="btn btn-ghost" onclick="itemDlg.close()">취소</button><button class="btn btn-primary" id="saveItem">저장</button></div>
+        </div>
+      </dialog>`;
+
+    const rows = document.getElementById('rows');
+    const itemRows = document.getElementById('itemRows');
+    let currentProcessVersionId = null;
+    let currentCpId = null;
+
+    const statusBadge = (s) => {
+      const map = { DRAFT:'neutral', UNDER_REVIEW:'warning', APPROVED:'info', RELEASED:'success', OBSOLETE:'neutral' };
+      return `<span class="badge badge-${map[s]||'neutral'}">${s}</span>`;
+    };
+
+    function transitButtons(v) {
+      const next = { DRAFT:['UNDER_REVIEW'], UNDER_REVIEW:['APPROVED','DRAFT'], APPROVED:['RELEASED'], RELEASED:['OBSOLETE'] }[v.status] || [];
+      return next.map(s => {
+        const needApprove = (s === 'APPROVED');
+        if (needApprove && !canApprove) return '';
+        if (!needApprove && !canWrite) return '';
+        const label = s === 'DRAFT' ? '반려' : s;
+        return `<button class="btn btn-secondary btn-sm" style="margin-right:6px" onclick="transit(${v.id}, '${s}')">${label}</button>`;
+      }).join('') || '<span class="muted">—</span>';
+    }
+
+    async function loadPlans() {
+      if (!currentProcessVersionId) return;
+      rows.innerHTML = '<tr><td colspan="5" class="muted">불러오는 중…</td></tr>';
+      try {
+        const list = await QMS.get('/control-plan?processVersionId=' + currentProcessVersionId);
+        rows.innerHTML = list.length ? list.map(v => `
+          <tr><td><strong>${v.version}</strong></td><td>${v.revIndex}</td><td>${statusBadge(v.status)}</td>
+          <td>${transitButtons(v)}</td>
+          <td><button class="btn btn-ghost btn-sm" onclick="openItems(${v.id}, '${v.version}')">항목</button></td></tr>`).join('')
+          : '<tr><td colspan="5" class="muted">등록된 관리계획서가 없습니다.</td></tr>';
+      } catch (e) { QMS.toast(e.message, true); }
+    }
+
+    window.openItems = async (cpId, version) => {
+      currentCpId = cpId;
+      document.getElementById('itemPanel').style.display = 'block';
+      document.getElementById('itemTitle').textContent = '관리항목 — 버전 ' + version;
+      try {
+        const items = await QMS.get('/control-plan/' + cpId + '/items');
+        itemRows.innerHTML = items.length ? items.map(i => `
+          <tr><td class="muted">${i.processStepId}</td><td><strong>${i.characteristic}</strong></td><td class="muted">${i.specification || '-'}</td>
+          <td class="muted">${i.controlMethod || '-'}</td><td class="muted">${i.sampleSize || '-'}</td><td class="muted">${i.frequency || '-'}</td>
+          <td class="muted">${i.reactionPlan || '-'}</td></tr>`).join('')
+          : '<tr><td colspan="7" class="muted">등록된 관리항목이 없습니다.</td></tr>';
+      } catch (e) { QMS.toast(e.message, true); }
+    };
+
+    window.transit = async (cpId, to) => {
+      try {
+        await QMS.post('/control-plan/' + cpId + '/transit', { toStatus: to, comment: to + ' 전이' });
+        QMS.toast('상태가 ' + to + ' 로 변경되었습니다.');
+        loadPlans();
+      } catch (e) { QMS.toast(e.message, true); }
+    };
+
+    document.getElementById('loadBtn').onclick = () => {
+      const id = Number(document.getElementById('pvId').value);
+      if (!id) { QMS.toast('공정흐름도 버전 ID를 입력하세요.', true); return; }
+      currentProcessVersionId = id;
+      document.getElementById('itemPanel').style.display = 'none';
+      loadPlans();
+    };
+
+    const cpDlg = document.getElementById('cpDlg');
+    const ncp = document.getElementById('newCp');
+    if (ncp) ncp.onclick = () => {
+      if (!currentProcessVersionId) { QMS.toast('먼저 공정흐름도 버전 ID를 조회하세요.', true); return; }
+      cpDlg.showModal();
+    };
+    const scp = document.getElementById('saveCp');
+    if (scp) scp.onclick = async () => {
+      try {
+        await QMS.post('/control-plan', {
+          processVersionId: currentProcessVersionId,
+          version: document.getElementById('c-version').value.trim(),
+          changeReason: document.getElementById('c-reason').value.trim(),
+        });
+        QMS.toast('관리계획서가 생성되었습니다.'); cpDlg.close(); loadPlans();
+      } catch (e) { QMS.toast(e.message, true); }
+    };
+
+    const itemDlg = document.getElementById('itemDlg');
+    const ni = document.getElementById('newItem');
+    if (ni) ni.onclick = () => {
+      if (!currentCpId) { QMS.toast('먼저 관리계획서를 선택하세요.', true); return; }
+      itemDlg.showModal();
+    };
+    const si = document.getElementById('saveItem');
+    if (si) si.onclick = async () => {
+      try {
+        await QMS.post('/control-plan/items', {
+          controlPlanId: currentCpId,
+          processStepId: Number(document.getElementById('i-step').value),
+          characteristic: document.getElementById('i-char').value.trim(),
+          specification: document.getElementById('i-spec').value.trim(),
+          controlMethod: document.getElementById('i-method').value.trim(),
+          sampleSize: document.getElementById('i-sample').value.trim(),
+          frequency: document.getElementById('i-freq').value.trim(),
+          reactionPlan: document.getElementById('i-reaction').value.trim(),
+        });
+        QMS.toast('관리항목이 추가되었습니다.'); itemDlg.close();
+        openItems(currentCpId, document.getElementById('itemTitle').textContent.replace('관리항목 — 버전 ',''));
+      } catch (e) { QMS.toast(e.message, true); }
+    };
+  </script>
+</body>
+</html>

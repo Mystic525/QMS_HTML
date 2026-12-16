@@ -6,8 +6,8 @@ IATF 16949 / VDA 6.3 / 현대·기아 5-Star 품질 체계를 지원하는 통�
 - **프론트엔드**: 순수 HTML + CSS + Vanilla JS (빌드 도구 없음, 모듈별 폴더 구성)
 - **배포**: Docker Compose (MariaDB + 백엔드 + Nginx) · `install.sh` 원커맨드 설치
 
-> 현재 범위: **Phase 2 Core 4개 모듈(기준정보 · 문서관리 · 변경관리 · 연동)** 완전 구현,
-> 나머지 14개 모듈은 `/status` 를 반환하는 스텁 상태(`verified:false`)입니다.
+> 현재 범위: **Phase 2 Core 4개 모듈(기준정보 · 문서관리 · 변경관리 · 연동) + Phase 3 품질 루프 3개 모듈(공정흐름도 · PFMEA · 관리계획서)** 완전 구현,
+> 나머지 11개 모듈은 `/status` 를 반환하는 스텁 상태(`verified:false`)입니다.
 > 상세는 [`docs/modules.md`](docs/modules.md) 참고.
 
 ---
